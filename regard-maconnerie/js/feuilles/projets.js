@@ -22,6 +22,40 @@ export const FORMAT_PROJET = 'aedificium-projet/1';
 
                                                                                        
 
+/**
+ * Valeur publiee par une feuille pour les autres feuilles du projet : des valeurs
+ * caracteristiques PAR ACTION (`ParAction` de `moteur.ts` : `{ G: 120, Q_B: 45 }`), non combinees.
+ * Les types sont ecrits ici sans import, ce module devant rester sans import (voir plus haut).
+ */
+                                
+              
+                  
+                
+                                    
+ 
+
+/** Une source d'un lien : la sortie `sortie` de la feuille `feuille` du calcul `calcul`, multipliee par `facteur`. */
+                             
+                 
+                  
+                 
+                  
+                                                                                                  
+                                   
+                                                                               
+                  
+ 
+
+/** Un groupe de charges d'une feuille, alimente par une ou plusieurs sorties d'autres feuilles. */
+                              
+                                                        
+                
+                
+                        
+                                                               
+                                 
+ 
+
                                                   
 
 /** `alerte` : ni conforme ni refuse (incomplet, armatures requises...). */
@@ -40,6 +74,10 @@ export const FORMAT_PROJET = 'aedificium-projet/1';
                                    
                                                                                  
                                                      
+                                                                                                
+                            
+                                                                                         
+                        
  
 
                          
