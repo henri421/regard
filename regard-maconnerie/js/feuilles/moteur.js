@@ -1,0 +1,255 @@
+// GENERE depuis aedificium-ui/src/moteur.ts par aedificium-ui/scripts/copier-projets.mjs.
+// Ne pas modifier a la main.
+/**
+ * Ce que rend un moteur de calcul de la suite, et ce qui circule entre les feuilles
+ * (fiche V0, tâche T1).
+ *
+ * - Une vérification rend son **chemin de calcul** (`VerificationMoteur`). La note de calcul et
+ *   le classeur Excel s'en déduisent une fois par moteur, et non une fois par outil.
+ * - Les charges passent d'une feuille à l'autre **par action** (`ParAction`), non combinées :
+ *   c'est la feuille qui reçoit qui les combine, selon sa norme et son annexe.
+ */
+import { tauxAffiche } from './format.js';
+                                                            
+                                                                                                     
+
+// --- Vérification rendue par un moteur ------------------------------------------
+
+/** Une donnée d'entrée d'une vérification (une ligne saisissable du classeur). */
+                               
+                   
+                  
+                                                    
+              
+                 
+                
+                     
+                  
+ 
+
+/** Une étape du chemin de calcul. */
+                              
+                   
+                  
+                          
+              
+                 
+                
+                     
+                  
+                                                                                          
+                   
+                                                                
+                      
+ 
+
+                                     
+              
+                 
+                
+                                   
+                                
+                                 
+                                                             
+                        
+                                                          
+                     
+                                            
+                              
+ 
+
+function valeurDe(v                    , nom        )         {
+  const l = [...v.donnees, ...v.etapes].find((x) => x.nom === nom);
+  if (!l) throw new Error(`Vérification « ${v.nom} » : ${nom} n'est ni une donnée ni une étape.`);
+  return l.valeur;
+}
+
+/** Contrôle la cohérence d'une vérification : noms uniques, nombres finis, termes connus. */
+export function controlerVerification(v                    )       {
+  const vus = new Set        ();
+  for (const l of [...v.donnees, ...v.etapes]) {
+    // Excel ne distingue pas les majuscules dans les noms definis : v_Rd_c et V_Rd_c sont le meme nom.
+    const cle = l.nom.toLowerCase();
+    if (vus.has(cle)) throw new Error(`Vérification « ${v.nom} » : le nom ${l.nom} est employé deux fois (Excel ignore la casse).`);
+    vus.add(cle);
+    if (!Number.isFinite(l.valeur)) throw new Error(`Vérification « ${v.nom} » : ${l.symbole} n'est pas un nombre fini.`);
+  }
+  valeurDe(v, v.sollicitation);
+  valeurDe(v, v.resistance);
+}
+
+/** Taux de travail sollicitation / résistance (Infinity si la résistance est nulle). */
+export function tauxVerification(v                    )         {
+  const Ed = valeurDe(v, v.sollicitation);
+  const Rd = valeurDe(v, v.resistance);
+  return Rd > 0 ? Ed / Rd : Infinity;
+}
+
+/** Ligne de verdict de la note de calcul. */
+export function versVerificationNote(v                    )                   {
+  const taux = tauxVerification(v);
+  return { nom: v.nom, taux, ok: taux <= 1, clause: v.clause };
+}
+
+const nombre = (x        , d = 3)         => x.toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: 0 });
+
+const echapperRegex = (t        )         => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Bornes provisoires d'une valeur substituée (caractères de contrôle, absents des expressions). */
+const OUVRE = '\u0001';
+const FERME = '\u0002';
+
+/**
+ * Expression avec les valeurs à la place des symboles, par exemple « 0,9 d » → « 0,9 · 450 ».
+ * Un symbole n'est remplacé qu'entier : `k` ne touche ni `k_1` ni `f_ck`, `V_Rd,c` ne touche pas
+ * `V_Rd,c,a`. La multiplication implicite (juxtaposition) devient « · ». Rend '' si aucun symbole
+ * de l'expression n'est connu.
+ */
+export function substitution(expression        , lignes                                                                    )         {
+  const parLongueur = [...lignes].filter((l) => l.symbole.trim() !== '').sort((a, b) => b.symbole.length - a.symbole.length);
+  let t = expression;
+  let remplace = false;
+  for (const l of parLongueur) {
+    const motif = new RegExp(String.raw`(?<![\p{L}\p{N}_,${OUVRE}])` + echapperRegex(l.symbole) + String.raw`(?![\p{L}\p{N}_${FERME}]|,\p{L})`, 'gu');
+    const texte = nombre(Math.abs(l.valeur), l.decimales);
+    const affiche = l.valeur < 0 ? `(−${texte})` : texte;
+    t = t.replace(motif, () => { remplace = true; return OUVRE + affiche + FERME; });
+  }
+  if (!remplace) return '';
+  t = t.replace(new RegExp(String.raw`([\p{N})\]${FERME}])\s+(?=[${OUVRE}(\[√\p{N}])`, 'gu'), '$1 · ');
+  return t.replace(new RegExp(`[${OUVRE}${FERME}]`, 'g'), '');
+}
+
+/** Étapes de la note de calcul (section « Calculs et vérifications »). */
+export function versElementsNote(v                    )                {
+  const lignes = [...v.donnees, ...v.etapes];
+  const etapes                = v.etapes.map((e) => ({
+    type: 'etape',
+    formule: e.expression ? `${e.symbole} = ${e.expression}` : e.symbole,
+    substituee: e.expression ? substitution(e.expression, lignes) : '',
+    resultat: `${nombre(e.valeur, e.decimales)} ${e.unite}`.trim(),
+    clause: e.clause,
+  }));
+  const taux = tauxVerification(v);
+  etapes.push({ type: 'texte', texte: `${v.nom} : taux ${tauxAffiche(taux)} (${v.clause}).` });
+  for (const m of v.messages) etapes.push({ type: 'texte', texte: m });
+  return etapes;
+}
+
+/** Groupes et vérification du classeur Excel (fiche 11.3), prêts pour `ClasseurCalcul`. */
+export function versClasseur(v                    )   
+                                       
+                                      
+                                 
+  {
+  controlerVerification(v);
+  return {
+    donnees: {
+      titre: v.nom,
+      lignes: v.donnees.map((d) => ({
+        grandeur: d.grandeur, symbole: d.symbole, nom: d.nom, valeur: d.valeur, unite: d.unite,
+        decimales: d.decimales, source: d.source,
+      })),
+    },
+    calcul: {
+      titre: v.nom,
+      lignes: v.etapes.map((e) => ({
+        grandeur: e.grandeur, symbole: e.symbole, nom: e.nom, formule: e.formule, valeur: e.valeur,
+        unite: e.unite, decimales: e.decimales, clause: e.clause,
+      })),
+    },
+    verification: {
+      nom: v.nom,
+      sollicitation: v.sollicitation,
+      resistance: v.resistance,
+      unite: v.unite,
+      valeurSollicitation: valeurDe(v, v.sollicitation),
+      valeurResistance: valeurDe(v, v.resistance),
+      clause: v.clause,
+    },
+  };
+}
+
+// --- Charges par action ------------------------------------------------------------
+
+/**
+ * Actions qui circulent entre les feuilles. Liste fermée : `Q_A` à `Q_H` sont les catégories
+ * d'exploitation du tableau A1.1 de l'EN 1990, `S` la neige, `W` le vent, `T` la température,
+ * `P` la précontrainte et `A` une action accidentelle.
+ */
+                       
+             
+                                                                 
+                          
+
+                                   
+                 
+                  
+                                                     
+                                                                                                                                                                    
+                     
+ 
+
+export const ACTIONS                              = [
+  { cle: 'G', libelle: 'Permanentes', nature: 'permanente' },
+  { cle: 'P', libelle: 'Précontrainte', nature: 'permanente' },
+  { cle: 'Q_A', libelle: 'Exploitation, catégorie A (habitation)', nature: 'variable', categorie: 'A' },
+  { cle: 'Q_B', libelle: 'Exploitation, catégorie B (bureaux)', nature: 'variable', categorie: 'B' },
+  { cle: 'Q_C', libelle: 'Exploitation, catégorie C (réunion)', nature: 'variable', categorie: 'C' },
+  { cle: 'Q_D', libelle: 'Exploitation, catégorie D (commerces)', nature: 'variable', categorie: 'D' },
+  { cle: 'Q_E', libelle: 'Exploitation, catégorie E (stockage)', nature: 'variable', categorie: 'E' },
+  { cle: 'Q_F', libelle: 'Exploitation, catégorie F (véhicules ≤ 30 kN)', nature: 'variable', categorie: 'F' },
+  { cle: 'Q_G', libelle: 'Exploitation, catégorie G (véhicules 30 à 160 kN)', nature: 'variable', categorie: 'G' },
+  { cle: 'Q_H', libelle: 'Exploitation, catégorie H (toitures)', nature: 'variable', categorie: 'H' },
+  { cle: 'S', libelle: 'Neige', nature: 'variable', categorie: 'neige' },
+  { cle: 'W', libelle: 'Vent', nature: 'variable', categorie: 'vent' },
+  { cle: 'T', libelle: 'Température', nature: 'variable', categorie: 'temperature' },
+  { cle: 'A', libelle: 'Accidentelle', nature: 'accidentelle' },
+];
+
+const CLES = new Set        (ACTIONS.map((a) => a.cle));
+
+/** Valeurs caractéristiques par action, par exemple `{ G: 120, Q_B: 45, S: 18 }`. */
+                                                                  
+
+/** Lève si une clé n'est pas une action connue ou si une valeur n'est pas un nombre fini. */
+export function controlerParAction(p           , contexte = 'Charges')       {
+  for (const [cle, v] of Object.entries(p)) {
+    if (!CLES.has(cle)) throw new Error(`${contexte} : ${cle} n'est pas une action connue (${[...CLES].join(', ')}).`);
+    if (!Number.isFinite(v)) throw new Error(`${contexte} : la valeur de ${cle} n'est pas un nombre fini.`);
+  }
+}
+
+/** Somme de plusieurs apports par action, chacun multiplié par son facteur (signe, nombre d'appuis). */
+export function sommeParAction(apports                                                     )            {
+  const somme            = {};
+  for (const { valeurs, facteur = 1 } of apports) {
+    controlerParAction(valeurs);
+    if (!Number.isFinite(facteur)) throw new Error(`Charges : le facteur ${facteur} n'est pas un nombre fini.`);
+    for (const [cle, v] of Object.entries(valeurs)                         ) somme[cle] = (somme[cle] ?? 0) + facteur * v;
+  }
+  return somme;
+}
+
+/**
+ * Actions et effets au format de combinaisons-actions (`genererCombinaisons`, `combinerEffets`),
+ * pour une grandeur unique. Les actions nulles sont omises.
+ */
+export function versCombinaisons(p           )   
+                                                                                                                                   
+                                   
+  {
+  controlerParAction(p);
+  const actions = [];
+  const effets                           = {};
+  for (const a of ACTIONS) {
+    const v = p[a.cle];
+    if (v === undefined || v === 0) continue;
+    actions.push(a.nature === 'permanente'
+      ? { id: a.cle, nom: a.libelle, nature: a.nature, peutEtreFavorable: false }
+      : a.nature === 'variable'
+        ? { id: a.cle, nom: a.libelle, nature: a.nature, categorie: a.categorie }
+        : { id: a.cle, nom: a.libelle, nature: a.nature });
+    effets[a.cle] = [v];
+  }
+  return { actions, effets };
+}
